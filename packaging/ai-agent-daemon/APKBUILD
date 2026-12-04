@@ -12,7 +12,7 @@
 
 pkgname="ai-agent-daemon"
 pkgver="0.1.0"
-pkgrel=6
+pkgrel=7
 pkgdesc="Elenchus OS kernel-userspace daemon, Intent Bus, Harness v2.3, agent-cli, and system integration"
 arch="x86_64"
 license="GPL-2.0-only"
