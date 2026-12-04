@@ -228,6 +228,40 @@ SAFE_ARGV_COMMANDS: frozenset[str] = frozenset({
 })
 
 
+# command.argv invocations that cannot change state. Anything not matched here
+# is treated as destructive by PolicyEngine.
+_ANY_ARGS_READ_ONLY: frozenset[str] = frozenset({
+    "ls", "cat", "head", "tail", "wc", "grep", "cut", "tr", "diff", "stat",
+    "du", "df", "free", "ps", "uname", "uptime", "whoami", "echo", "printf",
+    "zcat", "jq",
+})
+_FIND_MUTATING: frozenset[str] = frozenset({
+    "-delete", "-exec", "-execdir", "-ok", "-okdir",
+    "-fprint", "-fprint0", "-fprintf", "-fls",
+})
+
+
+def is_read_only_argv(argv: Any) -> bool:
+    """True only for a bare binary name with arguments known not to mutate."""
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+        return False
+    binary, rest = argv[0], argv[1:]
+    if binary in _ANY_ARGS_READ_ONLY:
+        return True
+    if binary == "find":
+        return not any(a in _FIND_MUTATING for a in rest)
+    if binary == "date":
+        return all(a.startswith("+") or a in ("-u", "-R", "-I") for a in rest)
+    if binary == "hostname":
+        return all(a in ("-f", "-s", "-i", "-d") for a in rest)
+    if binary == "ss":
+        return all(re.fullmatch(r"-[tulnpaemr46]+", a) for a in rest)
+    if binary == "ip":
+        return (bool(rest) and rest[0] in ("a", "addr", "link", "r", "route")
+                and rest[1:] in ([], ["show"]))
+    return False
+
+
 # ── Status enum ───────────────────────────────────────────────────────────────
 class JobStatus(str, Enum):
     PLANNING       = "PLANNING"
@@ -573,7 +607,8 @@ class JobStore:
 class PolicyEngine:
     """Maps tool names to permission tiers.
 
-    Read-only tools are always ALLOW.
+    Read-only tools are always ALLOW (command.argv only when
+    is_read_only_argv accepts the invocation).
     Change tools require mode=ASSIST|APPLY and return REQUIRE_APPROVAL in
     unknown modes.  SUGGEST mode never changes state.
     """
@@ -632,8 +667,8 @@ class PolicyEngine:
                         clean_arg = str(arg).strip().rstrip("/\\")
                         if clean_arg in ("", "/", "/*", "/etc", "/usr", "/var", "/bin", "/sbin", "/boot", "/root"):
                             return "DENY", f"Command attempts unsafe deletion of protected system target '{arg}'."
-                elif cmd0 in self.DESTRUCTIVE_COMMANDS:
-                    is_destructive = True
+            if not is_read_only_argv(argv):
+                is_destructive = True
 
         if not is_destructive and step.tool in self.READ_ONLY:
             return "ALLOW", "Read-only inspection is allowed."
@@ -713,7 +748,8 @@ class ToolExecutor:
 
     def run(self, tool: str, args: dict[str, Any]) -> ToolResult:
         is_root = getattr(os, "geteuid", lambda: 0)() == 0
-        if tool in PolicyEngine.CHANGE and not is_root and self.privileged:
+        # shell.script runs arbitrary code, so it is never sent to the root broker.
+        if tool in PolicyEngine.CHANGE and tool != "shell.script" and not is_root and self.privileged:
             return self.privileged.run(tool, args, caller=self.caller)
         handler = getattr(self, "tool_" + tool.replace(".", "_"), None)
         if not handler:
@@ -3211,6 +3247,8 @@ class Harness:
             except KeyError as ke:
                 return False, f"Verifier variable resolution error: {ke}"
             v_step  = Step(f"{step.id}-verify", f"Verify: {step.purpose}", tool, args, [])
+            if self.policy.decide("READ_ONLY", v_step)[0] != "ALLOW":
+                return False, f"Verifier '{tool}' rejected: verification must be read-only"
             vresult = self.tools.run(tool, args)
             self._record(v_step, "verify", vresult)
             if not vresult.ok:
@@ -3362,9 +3400,12 @@ class Harness:
             except KeyError as ke:
                 failures.append(f"Criterion variable resolution error: {ke}")
                 continue
-            result = self.tools.run(tool, args)
             synthetic = Step("final-verify", criterion.get("description", "final check"),
                              tool, args, [])
+            if self.policy.decide("READ_ONLY", synthetic)[0] != "ALLOW":
+                failures.append(f"Criterion '{tool}' rejected: criteria must be read-only")
+                continue
+            result = self.tools.run(tool, args)
             self._record(synthetic, "final_verify", result)
             if not result.ok:
                 failures.append(criterion.get("description", result.summary))
@@ -3406,6 +3447,7 @@ class Harness:
         ro_independent = [
             s for s in plan.steps
             if s.risk == "read_only" and not s.depends_on and s.id not in completed
+            and self.policy.decide("READ_ONLY", s)[0] == "ALLOW"
         ]
         remaining = [s for s in plan.steps if s not in ro_independent and s.id not in completed]
 
