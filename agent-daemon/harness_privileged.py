@@ -24,6 +24,48 @@ SOCKET_PATH = "/run/ai-agent/privileged.sock"
 RUNTIME_DIR = "/run/ai-agent"
 MAX_REQUEST_BYTES = 16384
 
+# The broker trusts nothing the ai-agent user sends. No tool that runs arbitrary
+# commands or code is accepted, and root file access is confined to these trees.
+BROKER_TOOLS = PolicyEngine.CHANGE - {"shell.script"}
+WRITABLE_ROOTS = ("/home", "/tmp")
+PATH_ARGS = {
+    "dir.create": ("path",), "dir.remove": ("path",),
+    "file.write": ("path",), "file.append": ("path",), "file.delete": ("path",),
+    "file.move": ("src", "dst"), "data.csv_write": ("path",),
+}
+APP_ALIASES = frozenset({
+    "browser", "chromium", "web", "chrome", "file_manager", "files", "thunar",
+    "filemanager", "terminal", "console", "xfce4-terminal", "shell", "editor",
+    "text_editor", "mousepad", "edit", "dashboard", "sentinel", "control_center",
+})
+
+
+def _under_writable_root(raw: object) -> bool:
+    if not isinstance(raw, str) or not os.path.isabs(raw):
+        return False
+    real = os.path.realpath(raw)
+    return any(real.startswith(os.path.realpath(root) + os.sep) for root in WRITABLE_ROOTS)
+
+
+def check_request(tool: object, args: object) -> str | None:
+    """Return the reason a request is refused, or None if it is acceptable."""
+    if not isinstance(tool, str) or tool not in BROKER_TOOLS or not isinstance(args, dict):
+        return "tool is not permitted"
+    for key in PATH_ARGS.get(tool, ()):
+        if not _under_writable_root(args.get(key)):
+            return f"'{key}' must be an absolute path under {', '.join(WRITABLE_ROOTS)}"
+    if tool == "email.send":
+        attachments = args.get("attachments") or []
+        if isinstance(attachments, str):
+            attachments = [attachments]
+        if not isinstance(attachments, list) or not all(_under_writable_root(a) for a in attachments):
+            return "attachments are outside the permitted directories"
+    if tool == "app.launch":
+        app = str(args.get("app") or args.get("name") or "browser").lower().strip()
+        if app not in APP_ALIASES:
+            return "application is not a known alias"
+    return None
+
 
 def _error(summary: str, detail: str = "", exit_code: int = 1) -> bytes:
     return (json.dumps(asdict(ToolResult(False, summary, stderr=detail, exit_code=exit_code))) + "\n").encode("utf-8")
@@ -83,11 +125,9 @@ def serve(path: str = SOCKET_PATH) -> None:
                         continue
                     request = json.loads(bytes(data).split(b"\n", 1)[0].decode("utf-8"))
                     tool, args = request.get("tool"), request.get("args")
-                    # command.argv is READ_ONLY in PolicyEngine but may still be proxied
-                    # through the broker when the daemon is unprivileged and needs PATH
-                    all_allowed = PolicyEngine.CHANGE | PolicyEngine.READ_ONLY
-                    if tool not in all_allowed or not isinstance(args, dict):
-                        conn.sendall(_error("Privileged request denied", "tool is not permitted", 126))
+                    refusal = check_request(tool, args)
+                    if refusal:
+                        conn.sendall(_error("Privileged request denied", refusal, 126))
                         continue
                     caller = request.get("caller")
                     if isinstance(caller, dict):
