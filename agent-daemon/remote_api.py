@@ -9,6 +9,7 @@ APPLY mode is never available remotely.
     POST /tasks              {"intent": "..."}  -> 202 {"id": ...}
     GET  /tasks/<id>                            -> task state and result
     POST /tasks/<id>/cancel
+    POST /tasks/<id>/approve  {"approval": {...}}  (signed with the approval key)
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ CLOCK_SKEW = 300
 MIN_KEY_BYTES = 32
 ALLOWED_MODES = ("READ_ONLY", "SUGGEST", "ASSIST")
 _NONCE = re.compile(r"[0-9a-f]{32}")
-_TASK_PATH = re.compile(r"/tasks/([0-9a-f]{24})(/cancel)?")
+_TASK_PATH = re.compile(r"/tasks/([0-9a-f]{24})(/cancel|/approve)?")
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale addresses
 
 
@@ -103,10 +104,19 @@ class TaskQueue:
     def cancel(self, task_id: str) -> None:
         with self.lock:
             state = self.get(task_id)["state"]
-            if state == "queued":
+            if state in ("queued", "awaiting_approval"):
                 self._update(task_id, state="cancelled", finished=time.time())
             elif state == "running":
                 self.cancel_requests.add(task_id)
+
+    def approve(self, task_id: str, token: dict) -> bool:
+        """Requeue a paused task. The signature is checked later by the broker."""
+        with self.lock:
+            if self.get(task_id)["state"] != "awaiting_approval" or token.get("task") != task_id:
+                return False
+            self._update(task_id, state="queued", approval=token)
+        self.wake.set()
+        return True
 
     def run_next(self) -> bool:
         with self.lock:
@@ -121,11 +131,16 @@ class TaskQueue:
                   "user": "ai-agent", "home": "/tmp", "cwd": "/tmp"}
         try:
             store = JobStore(self.base_dir, "remote-" + task_id, lambda *a, **k: None)
-            store.create(task["intent"], self.mode, caller)
+            token = task.get("approval")
+            if token:
+                store.load_state()
+            else:
+                store.create(task["intent"], self.mode, caller)
             harness = Harness(
                 store, caller, self.mode, self.llm,
                 cancelled=lambda: task_id in self.cancel_requests or time.monotonic() > deadline)
-            status = harness.run(task["intent"])
+            harness.approval = token
+            status = harness.resume() if token else harness.run(task["intent"])
             result = {
                 "status": status.value,
                 "reason": store.state.get("reason"),
@@ -138,7 +153,8 @@ class TaskQueue:
                            "output": str(r.get("actual_result", {}).get("stdout", ""))[:1000]}
                           for r in store.state.get("step_records", [])],
             }
-            self._update(task_id, state="finished", result=result, finished=time.time())
+            state = "awaiting_approval" if status.value == "NEEDS_APPROVAL" else "finished"
+            self._update(task_id, state=state, result=result, approval=None, finished=time.time())
         except Exception as exc:
             self._update(task_id, state="finished", finished=time.time(),
                          result={"status": "FAILED", "reason": str(exc)[:500]})
@@ -213,7 +229,16 @@ def make_server(host: str, port: int, key: bytes, queue: TaskQueue) -> Threading
                 return
             body, nonce = auth
             match = _TASK_PATH.fullmatch(self.path)
-            if match and match[2] and queue.get(match[1]):
+            if match and match[2] == "/approve" and queue.get(match[1]):
+                try:
+                    token = json.loads(body.decode("utf-8"))["approval"]
+                    accepted = queue.approve(match[1], token)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    return self._reply(400, {"error": "invalid approval"})
+                if not accepted:
+                    return self._reply(409, {"error": "task is not awaiting this approval"})
+                return self._reply(202, {"id": match[1], "state": "queued"})
+            if match and match[2] == "/cancel" and queue.get(match[1]):
                 queue.cancel(match[1])
                 return self._reply(200, queue.get(match[1]))
             if self.path != "/tasks":
