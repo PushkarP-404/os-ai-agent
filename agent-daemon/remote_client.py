@@ -4,6 +4,7 @@
     remote_client.py --key remote.key --url http://100.x.y.z:8765 submit "check disk usage"
     remote_client.py --key remote.key --url ... status <id>
     remote_client.py --key remote.key --url ... cancel <id>
+    remote_client.py --key remote.key --url ... --approval-key approval.key approve <id>
 """
 import argparse
 import hashlib
@@ -14,6 +15,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+
+import approvals
 
 
 def request(url: str, key: bytes, method: str, path: str, body: bytes = b""):
@@ -34,7 +37,8 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8765")
     parser.add_argument("--key", required=True, help="path to the shared key file")
-    parser.add_argument("action", choices=("submit", "status", "cancel"))
+    parser.add_argument("--approval-key", help="path to the approval key (for approve)")
+    parser.add_argument("action", choices=("submit", "status", "cancel", "approve"))
     parser.add_argument("value", help="task text for submit, otherwise the task id")
     args = parser.parse_args()
     with open(args.key, "rb") as fh:
@@ -43,8 +47,25 @@ def main() -> int:
         code, data = request(args.url, key, "POST", "/tasks", json.dumps({"intent": args.value}).encode())
     elif args.action == "status":
         code, data = request(args.url, key, "GET", f"/tasks/{args.value}")
-    else:
+    elif args.action == "cancel":
         code, data = request(args.url, key, "POST", f"/tasks/{args.value}/cancel")
+    else:
+        if not args.approval_key:
+            parser.error("approve needs --approval-key")
+        code, data = request(args.url, key, "GET", f"/tasks/{args.value}")
+        if code == 200 and data["state"] == "awaiting_approval":
+            wanted = data["result"]["approval"]
+            print(f"Task:   {data['intent']!r}\nAction: {wanted['tool']}\n"
+                  f"Args:   {json.dumps(wanted['args'], indent=2)}")
+            if input("Approve this exact action? [y/N] ").strip().lower() != "y":
+                return 1
+            with open(args.approval_key, "rb") as fh:
+                token = approvals.create(fh.read().strip(), args.value, wanted["tool"], wanted["args"])
+            code, data = request(args.url, key, "POST", f"/tasks/{args.value}/approve",
+                                 json.dumps({"approval": token}).encode())
+        elif code == 200:
+            print("Task is not awaiting approval.")
+            code = 409
     print(json.dumps(data, indent=2))
     return 0 if code < 300 else 1
 
