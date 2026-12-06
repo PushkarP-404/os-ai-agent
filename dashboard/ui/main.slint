@@ -9,9 +9,11 @@ import { ConsoleView, ConsoleTab, ChatMessage } from "views/console.slint";
 import { IntentMonitor, IntentEvent } from "views/intent_monitor.slint";
 import { LiveLog, LogLine } from "views/live_log.slint";
 import { ModelManager, ModelEntry } from "views/model_manager.slint";
+import { GlassSurface } from "components/glass_surface.slint";
 import { ServiceStatus } from "components/service_badge.slint";
 
 // ── Dock state enum ─────────────────────────────────────────
+export { Theme }
 export enum DockState { Collapsed, Panel, Console }
 
 // ── Root window ─────────────────────────────────────────────
@@ -60,6 +62,21 @@ export component SentinelDock inherits Window {
     // Log
     in property <[LogLine]>      log-lines:         [];
 
+    // Ambient glow follows the busier of CPU and RAM: kelp when calm, sun when busy, coral when strained
+    // Rounded to 10% steps so small telemetry jitter does not keep the glow animating
+    property <float> load: Math.round(max(cpu-usage, ram-usage) * 10) / 10;
+    property <color> glow-color:
+        load < 0.5  ? Theme.kelp.with-alpha(0.30) :
+        load < 0.8  ? Theme.sun.with-alpha(0.38)  : Theme.coral.with-alpha(0.40);
+    animate glow-color { duration: Theme.anim-glow; easing: ease-in-out; }
+    // Thinking sweep: a band of light crossing the top edge while the model generates
+    property <float> sweep: 0.0;
+    Timer {
+        interval: 33ms;
+        running: root.is-thinking && !Theme.reduce-motion;
+        triggered => { root.sweep = root.sweep >= 1.0 ? 0.0 : root.sweep + 0.02; }
+    }
+
     // ── Callbacks → Rust ─────────────────────────────────────
     callback send-chat-message(string);
     callback load-model(string);
@@ -85,21 +102,27 @@ export component SentinelDock inherits Window {
     }
 
     // ── Root surface ─────────────────────────────────────────
-    root-rect := Rectangle {
+    root-rect := GlassSurface {
         width: parent.width;
         height: parent.height;
-        background: Theme.glass-bg;
-        border-radius: Theme.radius-md;
-        border-width: 1px;
-        border-color: Theme.glass-border;
-        clip: true;
+        level: 0;
+        backdrop: @image-url("../assets/backdrop-frost.jpg");
+        glow: root.glow-color;
+        glow-pos: 0.15 + 0.7 * root.load;
+        radius: root.state == DockState.Collapsed ? Theme.radius-dock : Theme.radius-shell;
 
-        // Accent top-edge highlight
-        Rectangle {
-            x: 0; y: 0;
-            width: parent.width;
-            height: 2px;
-            background: @linear-gradient(90deg, Theme.accent-start, Theme.accent-end);
+        // Thinking: kept inside the straight part of the top edge (corners start ~43px in)
+        if root.is-thinking : Rectangle {
+            x: 44px; y: 0px;
+            width: parent.width - 88px;
+            height: 3px;
+            clip: true;
+            Rectangle {
+                x: Theme.reduce-motion ? 0px : (parent.width + 140px) * root.sweep - 140px;
+                width: Theme.reduce-motion ? parent.width : 140px;
+                height: parent.height;
+                background: @linear-gradient(90deg, Theme.sun.with-alpha(0), Theme.sun, Theme.sun.with-alpha(0));
+            }
         }
 
         // ── State-switched content ───────────────────────────
@@ -155,42 +178,36 @@ export component SentinelDock inherits Window {
         }
 
         // State 3 — Full console
-        if state == DockState.Console : VerticalLayout {
+        if state == DockState.Console : ConsoleView {
             x: 0; y: 0;
             width: parent.width;
             height: parent.height;
+            messages:    root.messages;
+            is-thinking: root.is-thinking;
+            active-tab <=> root.active-tab;
 
-            ConsoleView {
-                messages:   root.messages;
-                is-thinking: root.is-thinking;
-                active-tab <=> root.active-tab;
-                horizontal-stretch: 1;
-                vertical-stretch: active-tab == ConsoleTab.Chat ? 1 : 0;
+            send-message(text) => { send-chat-message(text); }
+            tab-changed(t)     => { active-tab = t; }
+            copy-to-clipboard(text) => { root.copy-to-clipboard(text); }
+            panel-collapse     => { go-panel(); }
+            close-clicked      => { close-requested(); }
 
-                send-message(text) => { send-chat-message(text); }
-                tab-changed(t)     => { active-tab = t; }
-                copy-to-clipboard(text) => { root.copy-to-clipboard(text); }
-                panel-collapse     => { go-panel(); }
-                close-clicked      => { close-requested(); }
-            }
-
-            // Inline sub-views for non-Chat tabs
             if active-tab == ConsoleTab.ModelManager : ModelManager {
+                width: parent.width; height: parent.height;
                 models:        root.models;
                 loaded-model:  root.active-model;
-                vertical-stretch: 1;
                 load-model(p)  => { root.load-model(p); }
                 unload-model   => { root.unload-model(); }
             }
 
             if active-tab == ConsoleTab.IntentMonitor : IntentMonitor {
+                width: parent.width; height: parent.height;
                 events: root.intent-events;
-                vertical-stretch: 1;
             }
 
             if active-tab == ConsoleTab.LiveLog : LiveLog {
+                width: parent.width; height: parent.height;
                 lines: root.log-lines;
-                vertical-stretch: 1;
             }
         }
     }
