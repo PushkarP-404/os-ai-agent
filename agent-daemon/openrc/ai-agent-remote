@@ -1,0 +1,42 @@
+#!/sbin/openrc-run
+# Remote task API. Not enabled by default. Settings go in /etc/conf.d/ai-agent-remote:
+#   export AI_REMOTE_HOST=100.x.y.z     # VPN address (default 127.0.0.1)
+#   export AI_REMOTE_MODE=ASSIST        # READ_ONLY, SUGGEST or ASSIST
+
+description="Elenchus remote task API"
+RC_KEY=/etc/ai-agent/remote.key
+pidfile=/run/ai-agent-remote.pid
+
+depend() {
+    need net ai-agent-privileged
+    use llama-server
+    after llama-server
+}
+
+start_pre() {
+    if [ ! -s "$RC_KEY" ]; then
+        mkdir -p /etc/ai-agent
+        ( umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$RC_KEY" )
+        einfo "Generated a new shared key in $RC_KEY"
+    fi
+    chown 0:0 "$RC_KEY" && chmod 600 "$RC_KEY"
+    mkdir -p /var/ai-agent/remote /var/ai-agent/jobs
+    chown -R ai-agent:ai-agent /var/ai-agent/remote /var/ai-agent/jobs
+}
+
+start() {
+    ebegin "Starting Elenchus remote task API"
+    start-stop-daemon --start --background --make-pidfile --pidfile "$pidfile" \
+        --stdout /var/log/ai-agent-remote.log --stderr /var/log/ai-agent-remote.log \
+        --exec /usr/bin/python3 -- /usr/lib/ai-agent/remote_api.py
+    local ret=$?
+    sleep 2
+    [ $ret -eq 0 ] && kill -0 "$(cat $pidfile)" 2>/dev/null
+    eend $?
+}
+
+stop() {
+    ebegin "Stopping Elenchus remote task API"
+    start-stop-daemon --stop --pidfile "$pidfile" --retry "SIGTERM/10/SIGKILL/5"
+    eend $?
+}

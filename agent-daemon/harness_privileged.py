@@ -17,12 +17,17 @@ import socket
 import struct
 from dataclasses import asdict
 
+import approvals
 from harness_v2 import PolicyEngine, ToolExecutor, ToolResult
 
 
 SOCKET_PATH = "/run/ai-agent/privileged.sock"
 RUNTIME_DIR = "/run/ai-agent"
 MAX_REQUEST_BYTES = 16384
+# Creating this key turns on enforcement: destructive tools then need a signed
+# approval, including requests that come from local APPLY mode.
+APPROVAL_KEY = "/etc/ai-agent/approval.key"
+USED_APPROVALS = "/var/lib/ai-agent-broker/used-approvals"
 
 # The broker trusts nothing the ai-agent user sends. No tool that runs arbitrary
 # commands or code is accepted, and root file access is confined to these trees.
@@ -45,6 +50,16 @@ def _under_writable_root(raw: object) -> bool:
         return False
     real = os.path.realpath(raw)
     return any(real.startswith(os.path.realpath(root) + os.sep) for root in WRITABLE_ROOTS)
+
+
+def check_approval(tool: str, args: dict, token: object,
+                   key_file: str = APPROVAL_KEY, used_dir: str = USED_APPROVALS) -> str | None:
+    """Return the reason to refuse, or None. Spends the token if one is given."""
+    if token is not None:
+        return approvals.consume(key_file, used_dir, token, tool, args)
+    if tool in PolicyEngine.DESTRUCTIVE and os.path.exists(key_file):
+        return "this action needs a signed approval"
+    return None
 
 
 def check_request(tool: object, args: object) -> str | None:
@@ -125,7 +140,20 @@ def serve(path: str = SOCKET_PATH) -> None:
                         continue
                     request = json.loads(bytes(data).split(b"\n", 1)[0].decode("utf-8"))
                     tool, args = request.get("tool"), request.get("args")
-                    refusal = check_request(tool, args)
+                    token = request.get("approval")
+                    if request.get("verify_only") is True:
+                        # Checks a signature for a step that runs unprivileged.
+                        # Nothing is executed here.
+                        if isinstance(tool, str) and isinstance(args, dict) and token is not None:
+                            refusal = check_approval(tool, args, token)
+                        else:
+                            refusal = "nothing to verify"
+                        if refusal:
+                            conn.sendall(_error("Privileged request denied", refusal, 126))
+                        else:
+                            conn.sendall((json.dumps(asdict(ToolResult(True, "Approval verified"))) + "\n").encode("utf-8"))
+                        continue
+                    refusal = check_request(tool, args) or check_approval(tool, args, token)
                     if refusal:
                         conn.sendall(_error("Privileged request denied", refusal, 126))
                         continue

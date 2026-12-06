@@ -701,8 +701,14 @@ class PrivilegedToolClient:
         self.path = path
 
     def run(self, tool: str, args: dict[str, Any],
-            caller: dict[str, Any] | None = None) -> ToolResult:
+            caller: dict[str, Any] | None = None,
+            approval: dict[str, Any] | None = None,
+            verify_only: bool = False) -> ToolResult:
         payload: dict[str, Any] = {"tool": tool, "args": args}
+        if approval:
+            payload["approval"] = approval
+        if verify_only:
+            payload["verify_only"] = True
         if caller:
             payload["caller"] = caller
         request = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -746,11 +752,25 @@ class ToolExecutor:
         self.command_timeout = command_timeout
         self.privileged      = PrivilegedToolClient() if allow_privilege_proxy else None
 
-    def run(self, tool: str, args: dict[str, Any]) -> ToolResult:
+    def _proxied(self, tool: str) -> bool:
         is_root = getattr(os, "geteuid", lambda: 0)() == 0
         # shell.script runs arbitrary code, so it is never sent to the root broker.
-        if tool in PolicyEngine.CHANGE and tool != "shell.script" and not is_root and self.privileged:
-            return self.privileged.run(tool, args, caller=self.caller)
+        return bool(tool in PolicyEngine.CHANGE and tool != "shell.script"
+                    and not is_root and self.privileged)
+
+    def run(self, tool: str, args: dict[str, Any],
+            approval: dict[str, Any] | None = None) -> ToolResult:
+        if approval:
+            # Only the root broker can check a signature. For tools it executes
+            # itself it checks at execution; otherwise ask it to check first.
+            if not self.privileged:
+                return ToolResult(False, "Approval cannot be verified here", exit_code=126)
+            if not self._proxied(tool):
+                checked = self.privileged.run(tool, args, approval=approval, verify_only=True)
+                if not checked.ok:
+                    return checked
+        if self._proxied(tool):
+            return self.privileged.run(tool, args, caller=self.caller, approval=approval)
         handler = getattr(self, "tool_" + tool.replace(".", "_"), None)
         if not handler:
             return ToolResult(False, f"Unknown tool: {tool}", exit_code=127)
@@ -915,6 +935,10 @@ class ToolExecutor:
         if not isinstance(raw_path, str) or not raw_path.strip():
             raise ValueError("'path' must be a non-empty string")
         path = Path(raw_path).resolve()
+        if args.get("absent") is True:
+            gone = not os.path.lexists(raw_path)
+            return ToolResult(gone, f"File {'is absent' if gone else 'still exists'}: {path}",
+                              exit_code=0 if gone else 1)
         if path.is_file():
             return ToolResult(True, f"File exists: {path}")
         return ToolResult(False, f"File does not exist: {path}", exit_code=1)
@@ -1987,7 +2011,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "file.move": {"required": {"src": str, "dst": str}, "optional": {}},
     "file.delete": {"required": {"path": str}, "optional": {}},
     "file.list": {"required": {"path": str}, "optional": {"pattern": str, "recursive": bool}},
-    "file.query": {"required": {"path": str}, "optional": {"query": str}},
+    "file.query": {"required": {"path": str}, "optional": {"query": str, "absent": bool}},
     "dir.create": {"required": {"path": str}, "optional": {"uid": int, "gid": int, "mode": int}},
     "dir.remove": {"required": {"path": str}, "optional": {}},
     "dir.query": {"required": {"path": str}, "optional": {}},
@@ -2713,10 +2737,10 @@ def deterministic_plan(intent: str, caller: dict[str, Any] | None = None) -> Pla
             del_path = del_m.group(1).rstrip(".,;:")
             steps.append(Step("delete-file", f"Delete {del_path}",
                               "file.delete", {"path": del_path},
-                              [{"tool": "file.query", "args": {"path": del_path}}],
+                              [{"tool": "file.query", "args": {"path": del_path, "absent": True}}],
                               "system_change"))
             criteria.append({"description": f"File {del_path} deleted",
-                             "tool": "file.query", "args": {"path": del_path}})
+                             "tool": "file.query", "args": {"path": del_path, "absent": True}})
 
     # ── 18. File append ────────────────────────────────────────────────────
     if not steps:
@@ -2937,6 +2961,8 @@ class Harness:
         self.evidence:       list[dict[str, Any]] = []
         self.recommendations: list[str] = []
         self.scratchpad:     dict[str, Any] = {}
+        # Signed approval for one paused step; verified by the root broker.
+        self.approval: dict[str, Any] | None = None
         self._job_start: float = time.monotonic()
 
     # ── Evidence recording ─────────────────────────────────────────────────
@@ -3565,6 +3591,13 @@ class Harness:
             # Policy gate
             eval_step = Step(step.id, step.purpose, step.tool, resolved_args, step.verify, step.risk, step.depends_on, step.captures)
             decision, reason = self.policy.decide(self.mode, eval_step)
+            approval = None
+            pending = self.store.state.get("approval") or {}
+            if (decision == "REQUIRE_APPROVAL" and self.approval
+                    and (pending.get("step"), pending.get("tool"), pending.get("args"))
+                    == (step.id, step.tool, resolved_args)):
+                approval, self.approval = self.approval, None
+                decision = "ALLOW"
             if decision == "SUGGEST":
                 self.store.event("suggest_skip", task_idx=index, task=step.purpose, note=reason)
                 completed.add(step.id)
@@ -3598,7 +3631,8 @@ class Harness:
             if decision not in ("ALLOW",):
                 self.store.set_status(
                     JobStatus.NEEDS_APPROVAL,
-                    approval={"step": step.id, "reason": reason},
+                    approval={"step": step.id, "reason": reason,
+                              "tool": step.tool, "args": resolved_args},
                 )
                 self.store.event("task_fail", task_idx=index, reason="approval_required", msg=reason)
                 rec = StepRecord(
@@ -3644,8 +3678,19 @@ class Harness:
             self.store.event("task_start", task_idx=index, task=step.purpose)
             self.store.event("step_exec", task_idx=index, step=0,
                              cmd=f"{step.tool} {json.dumps(resolved_args, sort_keys=True)[:200]}")
-            result = self.tools.run(step.tool, resolved_args)
+            result = (self.tools.run(step.tool, resolved_args, approval=approval)
+                      if approval else self.tools.run(step.tool, resolved_args))
             self._record(step, "execute", result)
+
+            if approval and not result.ok and result.exit_code == 126:
+                # A refused approval is final: no diagnosis or model-driven repair.
+                reason = f"Approved step refused: {result.stderr or result.summary}"
+                self.store.set_status(JobStatus.BLOCKED, reason=reason)
+                self.store.event("task_fail", task_idx=index, reason="approval_refused", msg=reason)
+                self.store.event("done", status="FAILED", task_count=len(completed),
+                                 elapsed_s=round(time.monotonic() - self._job_start, 1),
+                                 summaries=[reason])
+                return JobStatus.BLOCKED
 
             verified = False
             v_msg = ""
@@ -3910,7 +3955,7 @@ class Harness:
         """Resume execution of an interrupted job from its persistent checkpoint."""
         self._job_start = time.monotonic()
         state = self.store.load_state()
-        cp    = self.store.load_checkpoint() or state.get("checkpoint", {})
+        cp    = self.store.load_checkpoint() or state.get("checkpoint") or {}
         plan  = self.store.load_plan()
         if plan is None:
             reason = f"Cannot resume job {self.store.task_id}: plan.json is missing or corrupted."
