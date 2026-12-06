@@ -1,0 +1,52 @@
+// ============================================================
+// Squircle — continuous-curvature rounded rectangle (iOS-style corner)
+// Slint's Rectangle only does circular corners, so this draws the outline as a Path.
+// The curve begins 1.53 × radius from the corner, so `radius` is clamped to
+// min(width, height) / 3.06 to keep the straight edges from collapsing.
+// ============================================================
+export component Squircle {
+    in property <length> radius: 16px;
+    in property <brush> fill: transparent;
+    in property <brush> stroke: transparent;
+    in property <length> stroke-width: 0px;
+
+    property <float> w: self.width / 1px;
+    property <float> h: self.height / 1px;
+    property <float> k: min(root.radius / 1px, min(w, h) / 3.06);
+
+    // Corner geometry, in units of k (same constants as Apple's continuous corner)
+    property <float> a: 1.52866483 * k;
+    property <float> b: 1.08849296 * k;
+    property <float> c: 0.86840694 * k;
+    property <float> d: 0.63149379 * k;
+    property <float> e: 0.37282383 * k;
+    property <float> f: 0.16906013 * k;
+    property <float> g: 0.07491139 * k;
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: root.w;
+        viewbox-height: root.h;
+        fill: root.fill;
+        stroke: root.stroke;
+        stroke-width: root.stroke-width;
+        commands:
+            "M \{a} 0 L \{w - a} 0 " +
+            "C \{w - b} 0 \{w - c} 0 \{w - d} \{g} " +
+            "C \{w - e} \{f} \{w - f} \{e} \{w - g} \{d} " +
+            "C \{w} \{c} \{w} \{b} \{w} \{a} " +
+            "L \{w} \{h - a} " +
+            "C \{w} \{h - b} \{w} \{h - c} \{w - g} \{h - d} " +
+            "C \{w - f} \{h - e} \{w - e} \{h - f} \{w - d} \{h - g} " +
+            "C \{w - c} \{h} \{w - b} \{h} \{w - a} \{h} " +
+            "L \{a} \{h} " +
+            "C \{b} \{h} \{c} \{h} \{d} \{h - g} " +
+            "C \{e} \{h - f} \{f} \{h - e} \{g} \{h - d} " +
+            "C 0 \{h - c} 0 \{h - b} 0 \{h - a} " +
+            "L 0 \{a} " +
+            "C 0 \{b} 0 \{c} \{g} \{d} " +
+            "C \{f} \{e} \{e} \{f} \{d} \{g} " +
+            "C \{c} 0 \{b} 0 \{a} 0 Z";
+    }
+}

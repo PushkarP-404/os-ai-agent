@@ -5,36 +5,48 @@
 
 // ── Surface palette ─────────────────────────────────────────
 export global Theme {
-    // Backgrounds
-    out property <color> bg-root:       #0b0d16;  // deepest base
-    out property <color> bg-surface:    #111422;  // card / panel
-    out property <color> bg-elevated:   #181b2e;  // raised element
-    out property <color> bg-overlay:    #1e2238;  // dropdown / tooltip
+    // ── Sea-glass palette ──────────────────────────────────
+    out property <color> ink:        #0c2230;  // text, dark glass
+    out property <color> sea-glass:  #bfe9df;  // glass tint
+    out property <color> kelp:       #00a88f;  // healthy, primary action
+    out property <color> coral:      #ff6b57;  // warning, error
+    out property <color> sun:        #ffc857;  // thinking, in progress
+    out property <color> frost:      #f4fbfa;  // specular edges
 
-    // Accent gradient endpoints
-    out property <color> accent-start:  #6366f1;  // indigo-500
-    out property <color> accent-end:    #8b5cf6;  // violet-500
-    out property <color> accent-mid:    #7c6df0;  // interpolated mid
+    // Glass fills (over the blurred photo). Shell is the most transparent.
+    out property <color> glass-shell:  #e6f6f2.with-alpha(0.34);
+    out property <color> glass-card:   #ffffff.with-alpha(0.30);
+    out property <color> glass-raised: #ffffff.with-alpha(0.55);
+    out property <color> glass-bg:     #e6f6f2.with-alpha(0.34);
+    out property <color> glass-border:  #ffffff80;
 
-    // Semantic status
-    out property <color> ok:            #22c55e;  // green-500
-    out property <color> warn:          #f59e0b;  // amber-500
-    out property <color> err:           #ef4444;  // red-500
-    out property <color> info:          #38bdf8;  // sky-400
+    // Legacy surface names (views still use them until they are rebuilt)
+    out property <color> bg-root:       #e6f6f2;
+    out property <color> bg-surface:    #ffffff.with-alpha(0.30);
+    out property <color> bg-elevated:   #ffffff.with-alpha(0.55);
+    out property <color> bg-overlay:    #ffffff.with-alpha(0.80);
 
-    // Text
-    out property <color> text-primary:  #e2e8f0;  // slate-200
-    out property <color> text-muted:    #94a3b8;  // slate-400
-    out property <color> text-faint:    #64748b;  // slate-500 (placeholder)
-    out property <color> text-inverse:  #0b0d16;  // on accent buttons
+    out property <color> accent-start:  #00a88f;
+    out property <color> accent-end:    #0e9aa7;
+    out property <color> accent-mid:    #07a39b;
 
-    // Borders
-    out property <color> border:        #1e2238;
-    out property <color> border-accent: #6366f120; // translucent accent
+    // Status colours for small text on light glass (the bright ones fail contrast)
+    out property <color> ok-text:       #0b7a66;
+    out property <color> warn-text:     #8f5d00;
+    out property <color> err-text:      #c2382b;
 
-    // Glassmorphism
-    out property <color> glass-bg:      #141828cc; // 80 % opacity panel
-    out property <color> glass-border:  #ffffff12;
+    out property <color> ok:            #1f9d63;
+    out property <color> warn:          #d98e04;
+    out property <color> err:           #e5483a;
+    out property <color> info:          #2a8fd0;
+
+    out property <color> text-primary:  #0c2230;
+    out property <color> text-muted:    #3d5a66;
+    out property <color> text-faint:    #6b8791;
+    out property <color> text-inverse:  #f4fbfa;
+
+    out property <color> border:        #ffffff.with-alpha(0.35);
+    out property <color> border-accent: #00a88f.with-alpha(0.35);
 
     // ── Typography ─────────────────────────────────────────
     out property <length> text-xs:    10px;
@@ -59,11 +71,25 @@ export global Theme {
     out property <length> sp-8:  32px;
 
     // ── Radii ──────────────────────────────────────────────
-    out property <length> radius-sm:   6px;
-    out property <length> radius-md:  10px;
-    out property <length> radius-lg:  16px;
-    out property <length> radius-xl:  24px;
-    out property <length> radius-pill: 100px;
+    // Squircle radii by hierarchy. Nested corners: inner = outer - padding (see inner()).
+    out property <length> radius-shell: 28px;
+    out property <length> radius-dock:  12px;   // the 46px strip would read as a pill at 28
+    out property <length> radius-xl:    28px;
+    out property <length> radius-lg:    20px;
+    out property <length> radius-md:    14px;
+    out property <length> radius-sm:    10px;
+
+    // Layout padding used with inner(): shell → card, then card → item
+    out property <length> pad-shell: 12px;
+    out property <length> pad-card:   8px;
+    out property <length> radius-card: radius-shell - pad-shell;               // 16
+    out property <length> radius-item: radius-shell - pad-shell - pad-card;    // 8
+    // Rails and bars are tall enough that the card radius is not clamped: 16 × 3.06 = 49
+    out property <length> bar-height: 50px;
+
+    public pure function inner(outer: length, padding: length) -> length {
+        return max(outer - padding, 4px);
+    }
 
     // ── Dock geometry ──────────────────────────────────────
     out property <length> dock-width-collapsed:  560px;  // visible strip
@@ -73,9 +99,12 @@ export global Theme {
     out property <length> dock-width:            560px;
 
     // ── Animation ─────────────────────────────────────────
-    out property <duration> anim-fast:   150ms;
-    out property <duration> anim-normal: 250ms;
-    out property <duration> anim-slow:   400ms;
+    // Set from Rust (--reduce-motion or SENTINEL_REDUCE_MOTION). Zero durations and no ambient effects.
+    in-out property <bool> reduce-motion: false;
+    out property <duration> anim-fast:   reduce-motion ? 0ms : 150ms;
+    out property <duration> anim-normal: reduce-motion ? 0ms : 250ms;
+    out property <duration> anim-slow:   reduce-motion ? 0ms : 400ms;
+    out property <duration> anim-glow:   reduce-motion ? 0ms : 1600ms;
     out property <easing>   ease-dock:   ease-in-out;
 }
 

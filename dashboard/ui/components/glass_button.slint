@@ -1,0 +1,56 @@
+// ============================================================
+// GlassButton — raised squircle control. `primary` fills it with the kelp gradient.
+// ============================================================
+import { Theme } from "../theme.slint";
+import { GlassSurface } from "glass_surface.slint";
+import { Squircle } from "squircle.slint";
+
+export component GlassButton {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> flat: false;         // no surface until hovered or active
+    in property <bool> active: false;       // selected state, e.g. current nav item
+    in property <length> radius: Theme.radius-sm;
+    in property <length> font-size: Theme.text-xs;
+    callback clicked();
+
+    // The corner actually drawn (the request is clamped to a third of the height)
+    out property <length> effective-radius: min(root.radius, min(root.width, root.height) / 3.06);
+
+    min-height: 28px;
+    min-width: 28px;
+
+    if !root.flat || touch.has-hover || root.active : GlassSurface {
+        width: parent.width; height: parent.height;
+        level: 2;
+        radius: root.radius;
+        highlighted: touch.has-hover || root.active;
+        opacity: touch.pressed ? 0.8 : 1.0;
+        animate opacity { duration: Theme.anim-fast; }
+    }
+
+    if root.primary || root.active : Squircle {
+        width: parent.width; height: parent.height;
+        radius: root.radius;
+        fill: root.primary
+            ? @linear-gradient(135deg, Theme.accent-start, Theme.accent-end)
+            : @linear-gradient(135deg, Theme.accent-start.with-alpha(0.30), Theme.accent-end.with-alpha(0.18));
+        stroke: root.active ? Theme.accent-start.with-alpha(0.55) : transparent;
+        stroke-width: 1px;
+    }
+
+    Text {
+        width: parent.width; height: parent.height;
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: root.font-size;
+        font-weight: (root.active || root.primary) ? Theme.weight-bold : Theme.weight-medium;
+        color: root.primary ? Theme.text-inverse : Theme.text-primary;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
