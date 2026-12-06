@@ -1,5 +1,6 @@
 // ============================================================
-// IntentMonitor — Live Intent Bus event table
+// IntentMonitor — live Intent Bus events. Plain rows, no per-row surfaces:
+// the list can be long and every extra layer costs frames on the software renderer.
 // ============================================================
 import { Theme } from "../theme.slint";
 
@@ -15,124 +16,60 @@ export component IntentMonitor {
     in property <[IntentEvent]> events: [];
 
     VerticalLayout {
-        padding: Theme.sp-4;
-        spacing: Theme.sp-3;
+        padding: Theme.pad-card;
+        padding-left: Theme.sp-3;
+        padding-right: Theme.sp-3;
+        spacing: Theme.sp-2;
 
-        // Header
         Text {
-            text: "Intent Bus Monitor";
-            font-size: Theme.text-md;
+            text: "Intent bus";
+            font-size: Theme.text-sm;
             font-weight: Theme.weight-bold;
             color: Theme.text-primary;
         }
 
-        // Column headers
-        Rectangle {
-            height: 24px;
-            background: Theme.bg-surface;
-            border-radius: Theme.radius-sm;
-
-            HorizontalLayout {
-                padding-left: Theme.sp-2;
-                padding-right: Theme.sp-2;
-                spacing: 0px;
-
-                for col in ["Time", "Action", "From", "To", "Status"] : Text {
-                    text: col;
-                    font-size: Theme.text-xs;
-                    font-weight: Theme.weight-bold;
-                    color: Theme.text-muted;
-                    letter-spacing: 0.5px;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                }
+        HorizontalLayout {
+            for col in ["Time", "Action", "From", "To", "Status"] : Text {
+                text: col;
+                font-size: Theme.text-xs;
+                font-weight: Theme.weight-bold;
+                color: Theme.text-muted;
+                horizontal-stretch: 1;
             }
         }
 
-        // Event rows
+        Rectangle { height: 1px; background: Theme.frost.with-alpha(0.6); }
+
         Flickable {
             vertical-stretch: 1;
             interactive: true;
 
             VerticalLayout {
-                spacing: 2px;
+                spacing: 0px;
 
-                for ev in events : Rectangle {
-                    height: 28px;
-                    border-radius: Theme.radius-sm;
-                    background: Theme.bg-surface;
+                if events.length == 0 : Text {
+                    text: "No intents yet. They appear here as programs ask Sentinel to act.";
+                    font-size: Theme.text-xs;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
 
-                    HorizontalLayout {
-                        padding-left: Theme.sp-2;
-                        padding-right: Theme.sp-2;
-                        spacing: 0px;
-
-                        Text {
-                            text: ev.timestamp;
-                            font-size: Theme.text-xs;
-                            color: Theme.text-muted;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: ev.action;
-                            font-size: Theme.text-xs;
-                            color: Theme.accent-mid;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: ev.source;
-                            font-size: Theme.text-xs;
-                            color: Theme.text-primary;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: ev.target;
-                            font-size: Theme.text-xs;
-                            color: Theme.text-primary;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-
-                        // Status pill
-                        VerticalLayout {
-                            alignment: center;
-                            Rectangle {
-                                height: 18px;
-                                width: status-t.preferred-width + 10px;
-                                border-radius: Theme.radius-pill;
-                                background: ev.status == "ok"
-                                    ? Theme.ok.with-alpha(0.15)
-                                    : Theme.err.with-alpha(0.15);
-                                border-width: 1px;
-                                border-color: ev.status == "ok"
-                                    ? Theme.ok.with-alpha(0.4)
-                                    : Theme.err.with-alpha(0.4);
-
-                                status-t := Text {
-                                    x: 0; y: 0;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    text: ev.status;
-                                    font-size: 9px;
-                                    font-weight: Theme.weight-bold;
-                                    color: ev.status == "ok" ? Theme.ok : Theme.err;
-                                }
-                            }
-                        }
+                for ev in events : HorizontalLayout {
+                    height: 26px;
+                    Text { text: ev.timestamp; font-size: Theme.text-xs; color: Theme.text-muted;   vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: ev.action;    font-size: Theme.text-xs; color: Theme.ok-text;      vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: ev.source;    font-size: Theme.text-xs; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: ev.target;    font-size: Theme.text-xs; color: Theme.text-primary; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text {
+                        text: ev.status;
+                        font-size: Theme.text-xs;
+                        font-weight: Theme.weight-bold;
+                        color: ev.status == "ok" ? Theme.ok-text : Theme.err-text;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
                     }
                 }
             }
         }
     }
 }
-
-

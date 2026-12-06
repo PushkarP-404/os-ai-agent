@@ -1,7 +1,9 @@
 // ============================================================
-// LiveLog — Scrollable log stream with ANSI-colour simulation
+// LiveLog — scrolling log. The log sits on a dark ink inset so long lines stay readable
+// on light glass. Inset corner = card radius minus card padding.
 // ============================================================
 import { Theme } from "../theme.slint";
+import { Squircle } from "../components/squircle.slint";
 
 export struct LogLine {
     timestamp: string,
@@ -14,19 +16,19 @@ export component LiveLog {
     in property <[LogLine]> lines: [];
 
     VerticalLayout {
-        padding: Theme.sp-4;
-        spacing: Theme.sp-3;
+        padding: Theme.pad-card;
+        spacing: Theme.pad-card;
 
-        // Header
         HorizontalLayout {
+            padding-left: Theme.sp-1;
+            padding-right: Theme.sp-1;
             Text {
-                text: "Live System Log";
-                font-size: Theme.text-md;
+                text: "System log";
+                font-size: Theme.text-sm;
                 font-weight: Theme.weight-bold;
                 color: Theme.text-primary;
                 horizontal-stretch: 1;
             }
-
             Text {
                 text: lines.length + " lines";
                 font-size: Theme.text-xs;
@@ -34,14 +36,14 @@ export component LiveLog {
             }
         }
 
-        // Log area
         Rectangle {
             vertical-stretch: 1;
-            background: #060810;
-            border-radius: Theme.radius-md;
-            border-width: 1px;
-            border-color: Theme.glass-border;
-            clip: true;
+
+            Squircle {
+                width: parent.width; height: parent.height;
+                radius: Theme.radius-item;
+                fill: Theme.ink.with-alpha(0.86);
+            }
 
             Flickable {
                 interactive: true;
@@ -50,51 +52,27 @@ export component LiveLog {
 
                 VerticalLayout {
                     padding: Theme.sp-3;
-                    spacing: 0px;
-                    alignment: end;  // pin to bottom (newest at bottom)
+                    alignment: end;  // newest line at the bottom
 
                     for line in lines : HorizontalLayout {
                         height: 18px;
                         spacing: Theme.sp-2;
 
-                        Text {
-                            text: line.timestamp;
-                            font-size: Theme.text-xs;
-                            color: Theme.text-faint;
-                            width: 70px;
-                        }
-
+                        Text { text: line.timestamp; font-size: Theme.text-xs; color: Theme.frost.with-alpha(0.55); width: 70px; }
                         Text {
                             text: line.level;
                             font-size: Theme.text-xs;
                             font-weight: Theme.weight-bold;
-                            color: line.level == "ERROR" ? Theme.err  :
-                                   line.level == "WARN"  ? Theme.warn :
-                                   line.level == "DEBUG" ? Theme.text-muted :
-                                   Theme.ok;
+                            color: line.level == "ERROR" ? #ff8a7a :
+                                   line.level == "WARN"  ? Theme.sun :
+                                   line.level == "DEBUG" ? Theme.frost.with-alpha(0.55) : #5fe0c8;
                             width: 40px;
                         }
-
-                        Text {
-                            text: line.source;
-                            font-size: Theme.text-xs;
-                            color: Theme.accent-mid;
-                            width: 70px;
-                            overflow: elide;
-                        }
-
-                        Text {
-                            text: line.message;
-                            font-size: Theme.text-xs;
-                            color: Theme.text-primary;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
+                        Text { text: line.source; font-size: Theme.text-xs; color: Theme.sea-glass; width: 70px; overflow: elide; }
+                        Text { text: line.message; font-size: Theme.text-xs; color: Theme.frost; horizontal-stretch: 1; overflow: elide; }
                     }
                 }
             }
         }
     }
 }
-
-

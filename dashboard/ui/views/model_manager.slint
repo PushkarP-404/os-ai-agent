@@ -1,7 +1,10 @@
 // ============================================================
-// ModelManager — GGUF model switcher view
+// ModelManager — GGUF model switcher. Sits inside the console's content card
+// (padding 8, items 8).
 // ============================================================
 import { Theme } from "../theme.slint";
+import { GlassSurface } from "../components/glass_surface.slint";
+import { GlassButton } from "../components/glass_button.slint";
 
 export struct ModelEntry {
     name: string,
@@ -18,45 +21,31 @@ export component ModelManager {
     callback unload-model();
 
     VerticalLayout {
-        padding: Theme.sp-4;
-        spacing: Theme.sp-3;
+        padding: Theme.pad-card;
+        spacing: Theme.pad-card;
 
-        Text {
-            text: "Model Manager";
-            font-size: Theme.text-md;
-            font-weight: Theme.weight-bold;
-            color: Theme.text-primary;
-        }
-
-        // Active model card
-        Rectangle {
-            background: @linear-gradient(135deg,
-                Theme.accent-start.with-alpha(0.12),
-                Theme.accent-end.with-alpha(0.12));
-            border-radius: Theme.radius-md;
-            border-width: 1px;
-            border-color: Theme.accent-start.with-alpha(0.35);
+        // Active model
+        active := GlassSurface {
+            level: 2;
+            radius: Theme.radius-item;
+            accent: Theme.kelp.with-alpha(0.16);
             height: 56px;
 
             HorizontalLayout {
-                padding: Theme.sp-3;
+                padding: Theme.pad-card;
+                padding-left: Theme.sp-3;
                 spacing: Theme.sp-3;
-
-                Rectangle {
-                    width: 8px; height: 8px;
-                    border-radius: 4px;
-                    background: Theme.ok;
-                }
 
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    alignment: center;
                     Text {
                         text: "Active model";
                         font-size: Theme.text-xs;
                         color: Theme.text-muted;
                     }
                     Text {
-                        text: loaded-model == "" ? "None" : loaded-model;
+                        text: loaded-model == "" ? "None loaded" : loaded-model;
                         font-size: Theme.text-sm;
                         font-weight: Theme.weight-bold;
                         color: Theme.text-primary;
@@ -64,41 +53,22 @@ export component ModelManager {
                     }
                 }
 
-                // Unload button
-                Rectangle {
-                    width: 64px; height: 28px;
-                    border-radius: Theme.radius-sm;
-                    background: Theme.err.with-alpha(0.15);
-                    border-width: 1px;
-                    border-color: Theme.err.with-alpha(0.4);
-
-                    Text {
-                        text: "Unload";
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        font-size: Theme.text-xs;
-                        color: Theme.err;
-                        x: 0; y: 0;
-                        width: 64px; height: 28px;
-                    }
-
-                    TouchArea {
-                        clicked => { unload-model(); }
-                        mouse-cursor: pointer;
-                    }
+                GlassButton {
+                    text: "Unload";
+                    width: 64px;
+                    radius: Theme.inner(active.effective-radius, Theme.pad-card);
+                    clicked => { unload-model(); }
                 }
             }
         }
 
         Text {
-            text: "Available Models";
-            font-size: Theme.text-xs;
+            text: "Available models";
+            font-size: Theme.text-sm;
             font-weight: Theme.weight-bold;
-            color: Theme.text-muted;
-            letter-spacing: 1px;
+            color: Theme.text-primary;
         }
 
-        // Model list
         Flickable {
             vertical-stretch: 1;
             interactive: true;
@@ -106,24 +76,20 @@ export component ModelManager {
             VerticalLayout {
                 spacing: Theme.sp-2;
 
-                for m in models : model-row := Rectangle {
+                for m in models : row := GlassSurface {
+                    level: 1;
+                    radius: Theme.radius-item;
+                    accent: m.active ? Theme.kelp.with-alpha(0.14) : transparent;
                     height: 52px;
-                    border-radius: Theme.radius-md;
-                    background: m.active
-                        ? Theme.accent-start.with-alpha(0.1)
-                        : Theme.bg-elevated;
-                    border-width: 1px;
-                    border-color: m.active
-                        ? Theme.accent-start.with-alpha(0.35)
-                        : Theme.glass-border;
 
                     HorizontalLayout {
-                        padding: Theme.sp-3;
+                        padding: Theme.pad-card;
+                        padding-left: Theme.sp-3;
                         spacing: Theme.sp-3;
 
                         VerticalLayout {
                             horizontal-stretch: 1;
-
+                            alignment: center;
                             Text {
                                 text: m.name;
                                 font-size: Theme.text-sm;
@@ -138,27 +104,12 @@ export component ModelManager {
                             }
                         }
 
-                        if !m.active : Rectangle {
-                            width: 56px; height: 28px;
-                            border-radius: Theme.radius-sm;
-                            background: @linear-gradient(135deg,
-                                Theme.accent-start, Theme.accent-end);
-
-                            Text {
-                                text: "Load";
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                font-size: Theme.text-xs;
-                                font-weight: Theme.weight-bold;
-                                color: Theme.text-inverse;
-                                x: 0; y: 0;
-                                width: 56px; height: 28px;
-                            }
-
-                            TouchArea {
-                                clicked => { load-model(m.path); }
-                                mouse-cursor: pointer;
-                            }
+                        if !m.active : GlassButton {
+                            text: "Load";
+                            primary: true;
+                            width: 56px;
+                            radius: Theme.inner(row.effective-radius, Theme.pad-card);
+                            clicked => { load-model(m.path); }
                         }
                     }
                 }
@@ -166,5 +117,3 @@ export component ModelManager {
         }
     }
 }
-
-
