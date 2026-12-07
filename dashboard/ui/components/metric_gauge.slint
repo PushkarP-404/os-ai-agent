@@ -1,85 +1,74 @@
 // ============================================================
-// MetricGauge — circular arc gauge for CPU / RAM / Disk
+// MetricGauge — arc gauge for CPU / RAM / Disk.
+// `size` sets the diameter, so one component serves the large and small gauges.
 // ============================================================
 import { Theme } from "../theme.slint";
 
 export component MetricGauge {
-    in property <float>  value:   0.0;   // 0.0 – 1.0
-    in property <string> label:   "";
-    in property <string> unit:    "%";
-    in property <color>  color-low:  Theme.ok;
-    in property <color>  color-high: Theme.err;
+    in property <float>  value:  0.0;     // 0.0 – 1.0
+    in property <string> label:  "";
+    in property <length> size:   72px;
 
     property <float> clamped: clamp(root.value, 0.0, 0.999);
+    property <length> stroke: max(root.size * 0.075, 4px);
+    property <color> gauge-color: value < 0.6 ? Theme.kelp : value < 0.85 ? Theme.warn : Theme.err;
 
-    // Derived: colour shifts from green -> amber -> red
-    property <color> gauge-color: value < 0.6
-        ? Theme.ok
-        : value < 0.85 ? Theme.warn : Theme.err;
-
-    width: 80px;
-    height: 92px;
+    width: root.size;
+    height: root.size + 18px;
 
     VerticalLayout {
         alignment: center;
         spacing: Theme.sp-1;
 
         Rectangle {
-            width: 72px;
-            height: 72px;
-            border-radius: 36px;
-            background: Theme.bg-elevated;
-            border-width: 1px;
-            border-color: Theme.glass-border;
+            width: root.size;
+            height: root.size;
 
-            // Track ring
+            // Track
             Rectangle {
-                x: 6px; y: 6px;
-                width: 60px; height: 60px;
-                border-radius: 30px;
-                border-width: 5px;
-                border-color: Theme.border;
-                background: transparent;
+                x: root.stroke / 2; y: root.stroke / 2;
+                width: root.size - root.stroke; height: root.size - root.stroke;
+                border-radius: self.width / 2;
+                border-width: root.stroke;
+                border-color: Theme.frost.with-alpha(0.55);
             }
 
-            // Proportional SVG arc from 12 o'clock clockwise
+            // Arc from 12 o'clock, clockwise
             if clamped > 0.005 : Path {
-                x: 6px; y: 6px;
-                width: 60px; height: 60px;
+                x: root.stroke / 2; y: root.stroke / 2;
+                width: root.size - root.stroke;
+                height: root.size - root.stroke;
                 stroke: gauge-color;
-                stroke-width: 5px;
+                stroke-width: root.stroke;
+                stroke-line-cap: round;
                 fill: transparent;
                 viewbox-width: 100;
                 viewbox-height: 100;
 
-                MoveTo { x: 50; y: 8; }
+                MoveTo { x: 50; y: 0; }
                 ArcTo {
-                    radius-x: 42;
-                    radius-y: 42;
-                    x: 50 + 42 * Math.sin(clamped * 360deg);
-                    y: 50 - 42 * Math.cos(clamped * 360deg);
+                    radius-x: 50;
+                    radius-y: 50;
+                    x: 50 + 50 * Math.sin(clamped * 360deg);
+                    y: 50 - 50 * Math.cos(clamped * 360deg);
                     sweep: true;
                     large-arc: clamped >= 0.5;
                 }
             }
 
-            // Centre percentage label
             Text {
-                x: 0; y: 0;
-                width: 72px;
-                height: 72px;
+                text: Math.round(root.value * 100) + "%";
                 horizontal-alignment: center;
                 vertical-alignment: center;
-                text: Math.round(root.value * 100) + unit;
-                font-size: Theme.text-sm;
+                font-size: root.size * 0.24;
                 font-weight: Theme.weight-bold;
-                color: gauge-color;
+                color: Theme.text-primary;
             }
         }
 
         Text {
             horizontal-alignment: center;
-            text: label;
+            text: root.label;
             font-size: Theme.text-xs;
             color: Theme.text-muted;
         }

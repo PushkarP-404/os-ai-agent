@@ -5,6 +5,8 @@
 import { Theme } from "../theme.slint";
 import { MetricGauge } from "../components/metric_gauge.slint";
 import { ServiceBadge, ServiceStatus } from "../components/service_badge.slint";
+import { GlassSurface } from "../components/glass_surface.slint";
+import { GlassButton } from "../components/glass_button.slint";
 
 export enum NavItem {
     Overview, Console, ModelManager, IntentMonitor, LiveLog
@@ -28,246 +30,159 @@ export component PanelView {
 
     height: Theme.dock-height-panel;
 
-    HorizontalLayout {
-        // ── Sidebar nav ─────────────────────────────────────
-        sidebar := Rectangle {
-            width: 118px;
-            background: Theme.bg-surface;
-            border-radius: Theme.radius-md;
+    // Concentric corners: shell 28 → 12px padding → cards 16 → 4px padding → controls 12
+    property <length> pad: Theme.pad-shell;
+    property <length> card-radius: Theme.inner(Theme.radius-shell, pad);
 
-            VerticalLayout {
-                padding: Theme.sp-2;
-                spacing: Theme.sp-1;
-                alignment: start;
+    VerticalLayout {
+        padding: root.pad;
+        spacing: Theme.sp-2;
+
+        // ── Top rail: navigation and window controls ─────────
+        rail := GlassSurface {
+            level: 1;
+            radius: root.card-radius;
+            height: Theme.bar-height;
+
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 2px;
 
                 for item in [
                     { id: NavItem.Overview,      label: "Overview" },
-                    { id: NavItem.Console,       label: "AI Chat"  },
+                    { id: NavItem.Console,       label: "AI chat"  },
                     { id: NavItem.ModelManager,  label: "Models"   },
                     { id: NavItem.IntentMonitor, label: "Intents"  },
-                    { id: NavItem.LiveLog,       label: "Live Log" },
-                ] : nav-btn := Rectangle {
-                    height: 36px;
-                    border-radius: Theme.radius-sm;
-                    background: active-nav == item.id
-                        ? @linear-gradient(135deg, Theme.accent-start.with-alpha(0.25), Theme.accent-end.with-alpha(0.25))
-                        : transparent;
-                    border-width: active-nav == item.id ? 1px : 0px;
-                    border-color: Theme.accent-start.with-alpha(0.4);
-
-                    animate background { duration: Theme.anim-fast; }
-
-                    Text {
-                        text: item.label;
-                        horizontal-alignment: left;
-                        vertical-alignment: center;
-                        font-size: Theme.text-xs;
-                        font-weight: active-nav == item.id
-                            ? Theme.weight-bold
-                            : Theme.weight-medium;
-                        color: active-nav == item.id
-                            ? Theme.text-primary
-                            : Theme.text-muted;
-                        x: Theme.sp-3; y: 0;
-                        width: parent.width - Theme.sp-4;
-                        height: parent.height;
-                    }
-
-                    TouchArea {
-                        clicked => { nav-selected(item.id); }
-                        mouse-cursor: pointer;
-                    }
+                    { id: NavItem.LiveLog,       label: "Live log" },
+                ] : GlassButton {
+                    text: item.label;
+                    radius: Theme.inner(rail.effective-radius, 4px);
+                    flat: true;
+                    active: active-nav == item.id;
+                    horizontal-stretch: 1;
+                    clicked => { nav-selected(item.id); }
                 }
 
-                // Spacer
-                Rectangle { vertical-stretch: 1; }
-
-                // Collapse + Close controls
-                HorizontalLayout {
-                    spacing: Theme.sp-1;
-
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        height: 32px;
-                        border-radius: Theme.radius-sm;
-                        background: Theme.bg-elevated;
-
-                        Text {
-                            text: "▼ Dock";
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            font-size: Theme.text-xs;
-                            color: Theme.text-muted;
-                            x: 0; y: 0;
-                            width: parent.width; height: parent.height;
-                        }
-
-                        TouchArea {
-                            clicked => { collapse-clicked(); }
-                            mouse-cursor: pointer;
-                        }
-                    }
-
-                    Rectangle {
-                        width: 32px;
-                        height: 32px;
-                        border-radius: Theme.radius-sm;
-                        background: Theme.bg-elevated;
-
-                        Text {
-                            text: "×";
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            font-size: Theme.text-sm;
-                            color: Theme.text-muted;
-                            x: 0; y: 0;
-                            width: parent.width; height: parent.height;
-                        }
-
-                        TouchArea {
-                            clicked => { close-clicked(); }
-                            mouse-cursor: pointer;
-                        }
-                    }
+                GlassButton {
+                    text: "Dock";
+                    flat: true;
+                    radius: Theme.inner(rail.effective-radius, 4px);
+                    width: 52px;
+                    clicked => { collapse-clicked(); }
+                }
+                GlassButton {
+                    text: "×";
+                    flat: true;
+                    font-size: Theme.text-md;
+                    radius: Theme.inner(rail.effective-radius, 4px);
+                    width: 32px;
+                    clicked => { close-clicked(); }
                 }
             }
         }
 
-        // ── Main panel content ───────────────────────────────
-        VerticalLayout {
-            padding: Theme.sp-4;
-            spacing: Theme.sp-3;
+        // ── Middle: gauges and services ──────────────────────
+        HorizontalLayout {
+            spacing: Theme.sp-2;
+            vertical-stretch: 1;
 
-            // Header
-            HorizontalLayout {
-                spacing: Theme.sp-2;
+            GlassSurface {
+                level: 1;
+                radius: root.card-radius;
+                width: 270px;
 
-                Text {
-                    text: "Sentinel";
-                    font-size: Theme.text-md;
-                    font-weight: Theme.weight-bold;
-                    color: Theme.text-primary;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                }
+                HorizontalLayout {
+                    padding: Theme.sp-3;
+                    spacing: Theme.sp-3;
+                    alignment: center;
 
-                Text {
-                    text: active-model;
-                    font-size: Theme.text-xs;
-                    color: Theme.accent-mid;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    max-width: 240px;
+                    MetricGauge { label: "CPU";  value: cpu-usage;  size: 104px; }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: Theme.sp-2;
+                        MetricGauge { label: "RAM";  value: ram-usage;  size: 56px; }
+                        MetricGauge { label: "Disk"; value: disk-usage; size: 56px; }
+                    }
                 }
             }
 
-            // ── Metric gauges ────────────────────────────────
-            HorizontalLayout {
-                alignment: center;
-                spacing: Theme.sp-5;
-
-                MetricGauge {
-                    label: "CPU";
-                    value: cpu-usage;
-                }
-                MetricGauge {
-                    label: "RAM";
-                    value: ram-usage;
-                }
-                MetricGauge {
-                    label: "Disk";
-                    value: disk-usage;
-                }
-            }
-
-            // ── Service status ───────────────────────────────
-            Rectangle {
-                background: Theme.bg-elevated;
-                border-radius: Theme.radius-md;
-                border-width: 1px;
-                border-color: Theme.glass-border;
+            GlassSurface {
+                level: 1;
+                radius: root.card-radius;
+                horizontal-stretch: 1;
 
                 VerticalLayout {
                     padding: Theme.sp-3;
                     spacing: Theme.sp-2;
 
                     Text {
-                        text: "SERVICES";
-                        font-size: Theme.text-xs;
+                        text: "Services";
+                        font-size: Theme.text-base;
                         font-weight: Theme.weight-bold;
-                        color: Theme.text-muted;
-                        letter-spacing: 1px;
+                        color: Theme.text-primary;
                     }
 
                     ServiceBadge { label: "ai-agent";     status: ai-agent-status; }
                     ServiceBadge { label: "llama-server"; status: llama-status; }
                     ServiceBadge { label: "lightpanda";   status: lightpanda-status; }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    Text {
+                        text: active-model;
+                        font-size: Theme.text-xs;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                    }
                 }
             }
+        }
 
-            // ── Quick prompt ─────────────────────────────────
-            Rectangle {
-                height: 40px;
-                background: Theme.bg-elevated;
-                border-radius: Theme.radius-md;
-                border-width: 1px;
-                border-color: Theme.glass-border;
+        // ── Quick prompt ─────────────────────────────────────
+        GlassSurface {
+            level: 1;
+            radius: root.card-radius;
+            height: Theme.bar-height;
 
-                HorizontalLayout {
-                    padding: Theme.sp-1;
-                    padding-left: Theme.sp-3;
-                    spacing: Theme.sp-2;
+            HorizontalLayout {
+                padding: 6px;
+                padding-left: Theme.sp-4;
+                spacing: Theme.sp-2;
 
-                    input-wrap := Rectangle {
-                        horizontal-stretch: 1;
-                        height: 28px;
+                input-wrap := Rectangle {
+                    horizontal-stretch: 1;
 
-                        input := TextInput {
-                            font-size: Theme.text-sm;
-                            color: Theme.text-primary;
-                            width: parent.width;
-                            height: parent.height;
-                            vertical-alignment: center;
-                            accepted => {
-                                quick-prompt(self.text);
-                                self.text = "";
-                            }
-                        }
-
-                        Text {
-                            text: "Ask Sentinel or /do <task>…";
-                            font-size: Theme.text-sm;
-                            color: Theme.text-faint;
-                            visible: input.text == "";
-                            x: 0; y: 0;
-                            width: parent.width;
-                            height: parent.height;
-                            vertical-alignment: center;
+                    input := TextInput {
+                        font-size: Theme.text-sm;
+                        color: Theme.text-primary;
+                        width: parent.width;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        accepted => {
+                            quick-prompt(self.text);
+                            self.text = "";
                         }
                     }
 
-                    Rectangle {
-                        width: 32px; height: 32px;
-                        border-radius: Theme.radius-sm;
-                        background: @linear-gradient(135deg, Theme.accent-start, Theme.accent-end);
+                    Text {
+                        text: "Ask Sentinel, or type /do and a task";
+                        font-size: Theme.text-sm;
+                        color: Theme.text-faint;
+                        visible: input.text == "";
+                        width: parent.width;
+                        height: parent.height;
+                        vertical-alignment: center;
+                    }
+                }
 
-                        Text {
-                            text: "→";
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            font-size: Theme.text-base;
-                            color: Theme.text-inverse;
-                            x: 0; y: 0;
-                            width: 32px; height: 32px;
-                        }
-
-                        TouchArea {
-                            clicked => {
-                                quick-prompt(input.text);
-                                input.text = "";
-                            }
-                            mouse-cursor: pointer;
-                        }
+                GlassButton {
+                    text: "Send";
+                    primary: true;
+                    width: 64px;
+                    radius: Theme.inner(root.card-radius, 6px);
+                    clicked => {
+                        quick-prompt(input.text);
+                        input.text = "";
                     }
                 }
             }

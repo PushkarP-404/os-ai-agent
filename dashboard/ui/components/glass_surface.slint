@@ -1,0 +1,111 @@
+// ============================================================
+// GlassSurface — frosted panel with squircle corners.
+// level 0 = shell (carries the blurred photo), 1 = card, 2 = raised control.
+// Children are laid out inside the surface; set `inner-radius` on nested
+// surfaces with Theme.inner(parent-radius, padding) so corners stay concentric.
+// ============================================================
+import { Theme } from "../theme.slint";
+import { Squircle } from "squircle.slint";
+
+export component GlassSurface {
+    in property <int> level: 1;
+    in property <length> radius: Theme.radius-lg;
+    in property <brush> accent: transparent;  // optional colour wash, e.g. the user's chat bubbles
+    in property <bool> highlighted: false;   // hover / pressed state, set by the parent
+    in property <image> backdrop;            // used by level 0 only
+    in property <color> glow: transparent;   // level 0: ambient colour, tied to system load
+    in property <float> glow-pos: 0.5;       // level 0: horizontal position of the glow, 0 to 1
+
+    // Same clamp the Squircle applies, so the photo clip follows the real corner
+    // `radius` is a request. The corner that is actually drawn is clamped to this value,
+    // so nested elements must take their radius from it (Theme.inner(surface.effective-radius, padding)).
+    out property <length> effective-radius: min(root.radius, min(root.width, root.height) / 3.06);
+    property <length> k: root.effective-radius;
+
+    property <brush> tint:
+        level == 0 ? Theme.glass-shell :
+        level == 1 ? Theme.glass-card  : Theme.glass-raised;
+
+    // Base tint, so the area between the image and the outline is never empty
+    Squircle {
+        width: parent.width; height: parent.height;
+        radius: root.radius;
+        fill: root.tint;
+    }
+
+    // Blurred photo, clipped by a circle slightly larger than the squircle corner
+    // (a circle of radius k matches the squircle at its 45° point (0.2915k from each edge) and sits just inside elsewhere)
+    if root.level == 0 : Rectangle {
+        border-radius: root.k;
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.backdrop;
+            image-fit: cover;
+        }
+        Rectangle { background: Theme.glass-shell; }
+
+        // Ambient glow. It moves and changes colour only when telemetry changes, so an
+        // idle system redraws nothing.
+        Rectangle {
+            x: parent.width * root.glow-pos - 190px;
+            y: parent.height * 0.55 - 190px;
+            width: 380px;
+            height: 380px;
+            // A radial gradient reaches 100% at the box corners, so it must be fully
+            // transparent by 70% (the middle of the edges) or the box outline shows.
+            background: @radial-gradient(circle, root.glow 0%, root.glow.with-alpha(0) 70%);
+            animate x { duration: Theme.anim-glow; easing: ease-in-out; }
+        }
+    }
+
+    Squircle {
+        width: parent.width; height: parent.height;
+        radius: root.radius;
+        fill: root.accent;
+    }
+
+    // Light falling from the top-left: a soft sheen over the upper part of the surface
+    Squircle {
+        width: parent.width; height: parent.height;
+        radius: root.radius;
+        fill: @linear-gradient(160deg,
+            Theme.frost.with-alpha(root.highlighted ? 0.34 : 0.20) 0%,
+            Theme.frost.with-alpha(0.00) 55%);
+    }
+
+    // Edge: bright where the light hits (top-left), faint on the far side
+    Squircle {
+        width: parent.width; height: parent.height;
+        radius: root.radius;
+        stroke-width: 1px;
+        stroke: @linear-gradient(135deg,
+            Theme.frost.with-alpha(0.85) 0%,
+            Theme.frost.with-alpha(0.12) 40%,
+            Theme.frost.with-alpha(0.05) 60%,
+            Theme.frost.with-alpha(0.45) 100%);
+    }
+
+    // Cursor light on cards: a soft highlight that follows the pointer
+    touch := TouchArea {
+        width: parent.width; height: parent.height;
+        enabled: root.level == 1 && !Theme.reduce-motion;
+    }
+    if root.level == 1 && !Theme.reduce-motion : Rectangle {
+        width: parent.width; height: parent.height;
+        border-radius: root.k;
+        clip: true;
+        Rectangle {
+            x: touch.mouse-x - 100px;
+            y: touch.mouse-y - 100px;
+            width: 200px;
+            height: 200px;
+            background: @radial-gradient(circle, Theme.frost.with-alpha(0.55) 0%, Theme.frost.with-alpha(0) 70%);
+            opacity: touch.has-hover ? 1.0 : 0.0;
+            animate opacity { duration: Theme.anim-normal; }
+        }
+    }
+
+    @children
+}

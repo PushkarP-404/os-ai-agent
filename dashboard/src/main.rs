@@ -37,6 +37,11 @@ fn now_ts() -> String {
     Utc::now().format("%H:%M:%S").to_string()
 }
 
+fn reduce_motion_requested() -> bool {
+    std::env::args().any(|a| a == "--reduce-motion")
+        || std::env::var("SENTINEL_REDUCE_MOTION").map_or(false, |v| !v.is_empty() && v != "0")
+}
+
 fn initial_dock_state() -> DockState {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--prompt" || a == "--console") {
@@ -60,6 +65,10 @@ fn main() -> Result<()> {
     let window = SentinelDock::new()?;
     let start_state = initial_dock_state();
     window.set_state(start_state);
+    // Turns off ambient glow, cursor light, the thinking sweep and animation durations
+    if reduce_motion_requested() {
+        window.global::<Theme>().set_reduce_motion(true);
+    }
     if start_state == DockState::Console {
         window.set_active_tab(ConsoleTab::Chat);
     }
